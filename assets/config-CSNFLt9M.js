@@ -1,0 +1,1 @@
+import{r as l}from"./ChatPanel-BrQ4ra_i.js";import"./index-DLjsgl38.js";function n(r,t){const e=r&&r.trim()?r.trim():t.trim();return e||null}function i(){return n("",l.url)}function s(){return!1}export{i as freeTextModelUrl,s as isDevBuild};

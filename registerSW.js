@@ -1,1 +1,0 @@
-if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/tumbleweed-dev/sw.js', { scope: '/tumbleweed-dev/' })})}

@@ -1,4 +1,4 @@
-const l=["planner","refs","rules","queries","roster","validate","resolver"],i="/home/pyodide/tumbleweed_planner",c=`
+const f=["planner","refs","rules","queries","roster","validate","resolver"],i="/home/pyodide/tumbleweed_planner",c=`
 import json, sys
 sys.dont_write_bytecode = True
 if ${JSON.stringify(i)} not in sys.path:
@@ -9,7 +9,7 @@ def _tw_plan(fixture_json, forms_json, answers_json):
     answers = json.loads(answers_json)
     return json.dumps(_tw_planner.plan(json.loads(fixture_json), json.loads(forms_json), answers),
                       ensure_ascii=False)
-`;function h(n,e){n.FS.mkdirTree(i);for(const s of l){const r=e[s];if(typeof r!="string"||!r)throw new Error(`planner module ${s}.py is missing`);n.FS.writeFile(`${i}/${s}.py`,r,{encoding:"utf8"})}n.runPython(c);const t=n.globals.get("_tw_plan");return(s,r,f)=>t(s,r,f)}var p=`"""Reference planner: plan(fixture, forms, answers) -> response (label guide, contract version 1).
+`;function h(n,e){n.FS.mkdirTree(i);for(const s of f){const r=e[s];if(typeof r!="string"||!r)throw new Error(`planner module ${s}.py is missing`);n.FS.writeFile(`${i}/${s}.py`,r,{encoding:"utf8"})}n.runPython(c);const t=n.globals.get("_tw_plan");return(s,r,l)=>t(s,r,l)}var p=`"""Reference planner: plan(fixture, forms, answers) -> response (label guide, contract version 1).
 
 Version 1 (contract-v1.md) adds ranges of days and stretches across days to windows (roster.py),
 the forms \`only_work\` and \`replace\`, and an optional \`where\` on \`swap\`. Version 0 forms keep their
@@ -59,6 +59,9 @@ from roster import (OUTSIDE, Outcome, clock_forms, copy_state, full_days, initia
                     question, refusal, scope, union_hours)
 from validate import (PARSER_CLARIFY, SET_HOURS_KEYS, SET_SHIFTS_KEYS, SETTING_FORMS, WHICH_END, link_same_as_by_name,
                       validate_fixture, validate_forms)
+
+# model-release.json "contract" must equal this (packages/core/scripts/check-model-release.mjs).
+CONTRACT_VERSION = "1.6"
 
 WRITE_FORMS = ("assign", "unassign", "swap", "replace", "cant_work", "only_work", "cant_do", "only_do", "lift_rule")
 

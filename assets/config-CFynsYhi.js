@@ -1,1 +1,0 @@
-function t(){const e="https://huggingface.co/gor84/tumbleweed-commands/resolve/main/tumbleweed-commands-v1.6-Q4_K_M.gguf";return e.trim()?e.trim():null}function n(){return!1}export{t as freeTextModelUrl,n as isDevBuild};

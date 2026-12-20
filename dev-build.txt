@@ -1,2 +1,2 @@
 branch: feat/free-text-model
-commit: ddb56e1
+commit: a472a1e
