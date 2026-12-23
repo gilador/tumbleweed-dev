@@ -1,2 +1,2 @@
 branch: feat/desktop-setup-card
-commit: 1af6e7c
+commit: 6cf6e26
