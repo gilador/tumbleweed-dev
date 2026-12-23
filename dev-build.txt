@@ -1,2 +1,2 @@
-branch: feat/phone-qualifications-tab
-commit: 9a0e265
+branch: feat/desktop-setup-card
+commit: 1af6e7c
