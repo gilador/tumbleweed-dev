@@ -4,7 +4,11 @@ This repository holds only built files of an unreleased development version of T
 
 It is not for general use and may break or change at any time.
 
-- The real app: https://gor84.com/tumbleweed/
+- `/`: the app
+- `site/`: the landing page
+- `demo/`: the app page that the landing page opens as its demo
+
+- The real app: https://tumbleweed.gor84.com/app/
 - Its open-source code: https://github.com/gilador/Tumbleweed
 
 Licensed under the same Tumbleweed Noncommercial License 1.0.0 (see LICENSE).

@@ -1,0 +1,1 @@
+import{r as l}from"./ChatPanel-lC6R2NPO.js";import"./index-91SDFpvP.js";function n(r,t){const e=r&&r.trim()?r.trim():t.trim();return e||null}function i(){return n("",l.url)}function s(){return!1}export{i as freeTextModelUrl,s as isDevBuild};
