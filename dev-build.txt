@@ -1,2 +1,2 @@
 branch: feat/anonymous-analytics
-commit: 62f66b6
+commit: 23cc8fa
