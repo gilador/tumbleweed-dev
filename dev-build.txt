@@ -1,2 +1,2 @@
-branch: feat/anonymous-analytics
-commit: c212f39
+branch: claude/keen-jepsen-4620d4
+commit: 142ec9b
