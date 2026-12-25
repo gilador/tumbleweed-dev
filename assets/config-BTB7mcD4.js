@@ -1,1 +1,0 @@
-import{r as l}from"./ChatPanel-djsq9Z6d.js";import"./index-DJMcazc3.js";function n(r,t){const e=r&&r.trim()?r.trim():t.trim();return e||null}function i(){return n("",l.url)}function s(){return!1}export{i as freeTextModelUrl,s as isDevBuild};
