@@ -1,0 +1,1 @@
+import{r as o}from"./ChatPanel-ytwnIv_7.js";import"./index-B3S495-a.js";import"./preload-helper-BNJYuuvp.js";import"./parseDebug-DRIzHNCH.js";import"./modelCache-CpIcOEAR.js";function l(r,e){const t=r&&r.trim()?r.trim():e.trim();return t||null}function c(){return l("",o.url)}function f(){return!1}export{c as freeTextModelUrl,f as isDevBuild};
