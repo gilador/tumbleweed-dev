@@ -1,2 +1,2 @@
-branch: HEAD
-commit: 582378b
+branch: claude/project-thread-8boe6e
+commit: 9300f92
