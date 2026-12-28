@@ -1,2 +1,2 @@
-branch: claude/project-thread-8boe6e
-commit: 9300f92
+branch: dev/model-1.7-with-double-shifts
+commit: 2963f1c

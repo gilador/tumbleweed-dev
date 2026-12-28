@@ -32,6 +32,14 @@ Version 1.5 (contract-v1.5.md): \`rename\` changes the name of a person or a pos
 change \`rename_person\` {person, name} or \`rename_post\` {post, name}), and the query kind \`workload\` answers how the
 shifts are shared (queries.answer: rows {person, shifts, hours}).
 
+Version 1.7 (contract-v1.7.md): the team's qualifications. \`qualify\` / \`unqualify\` (people), \`require\` / \`unrequire\`
+(posts), \`add_qual\` / \`remove_qual\` and \`rename\` (the list), and five query kinds (queries._qualifications). Names are
+compared ignoring case only (refs.find_qual); \`qualify\` and \`require\` add a name the list does not have on the same card.
+CONTRACT-GAP(qual-keys): a change names a qualification by its name in the fixture's list, or by \`new:<name>\` when the
+card adds it, as people and posts are named by id or \`new:\` key.
+CONTRACT-GAP(unqualified-assign): assigning someone who lacks a required qualification is not a blocked row here: the
+app blocks it itself ("stays refused, as built": replyFromResponse.ts), as it did with the 1.6 planner.
+
 Pure and deterministic. The forms are run in sentence order against a working copy of the roster;
 the card is the difference between the roster before and after, plus the notes, "Not done" lines and
 blocked rows the guide asks for. The guide's "When one part of a sentence cannot go ahead" (section
@@ -54,16 +62,17 @@ from typing import Any, Dict, List, Optional
 
 import refs
 import rules
-from queries import answer, pairing_question
+from queries import answer, fits, pairing_question
 from roster import (OUTSIDE, Outcome, clock_forms, copy_state, full_days, initial_state, is_stretch, is_whole_days, load,
                     question, refusal, scope, union_hours)
 from validate import (PARSER_CLARIFY, SET_HOURS_KEYS, SET_SHIFTS_KEYS, SETTING_FORMS, WHICH_END, link_same_as_by_name,
                       validate_fixture, validate_forms)
 
 # model-release.json "contract" must equal this (packages/core/scripts/check-model-release.mjs).
-CONTRACT_VERSION = "1.6"
+CONTRACT_VERSION = "1.7"
 
-WRITE_FORMS = ("assign", "unassign", "swap", "replace", "cant_work", "only_work", "cant_do", "only_do", "lift_rule")
+WRITE_FORMS = ("assign", "unassign", "swap", "replace", "cant_work", "only_work", "cant_do", "only_do", "lift_rule",
+               "qualify", "unqualify", "require", "unrequire")
 
 
 def plan(fixture: Dict[str, Any], forms: Any, answers: Optional[List[Dict]] = None) -> Dict[str, Any]:
@@ -322,7 +331,7 @@ def _run(ctx: Dict, index: int, form: Dict) -> None:
 
 
 def _same(a: Dict, b: Dict) -> bool:
-    return a["cells"] == b["cells"] and a["closed"] == b["closed"] and a["people"] == b["people"] and a["posts"] == b["posts"]
+    return a == b
 
 
 # ---------------------------------------------------------------- forms
@@ -488,7 +497,33 @@ def _query(ctx: Dict, form: Dict, index: int) -> None:
     if form["kind"] == "workload":
         spec["rank"] = form["rank"]  # version 1.5; the scope goes with the answer, for the app to say it
         spec["slots"] = hours if form.get("when") else None
+    if "what" in form:
+        spec["quals"] = refs.resolve_quals(ctx, form["what"])
     ctx["queries"].append(spec)
+
+
+def _qualify(ctx: Dict, form: Dict, index: int) -> None:
+    """Version 1.7, section 4.1. \`qualify\` adds a name the list does not have; \`unqualify\` refuses it."""
+    people = refs.resolve_people(ctx, form["who"])
+    if not people:
+        raise refusal("nothing_to_do")  # nobody left by an \`except\`: no qualification is added either
+    granting = form["form"] == "qualify"
+    pairs = {(p, q) for q in refs.resolve_quals(ctx, form["what"], create=granting) for p in people}
+    ctx["state"]["holds"] = ctx["state"]["holds"] | pairs if granting else ctx["state"]["holds"] - pairs
+
+
+def _require(ctx: Dict, form: Dict, index: int) -> None:
+    """Version 1.7, section 4.2. One level per post and qualification: the other level replaces it."""
+    posts = refs.resolve_posts(ctx, form["where"])
+    if not posts:
+        raise refusal("nothing_to_do")
+    setting = form["form"] == "require"
+    for q in refs.resolve_quals(ctx, form["what"], create=setting):
+        for post in posts:
+            if setting:
+                ctx["state"]["needs"][(post, q)] = form["level"]
+            else:
+                ctx["state"]["needs"].pop((post, q), None)
 
 
 HANDLERS = {
@@ -507,6 +542,12 @@ HANDLERS = {
     "cant_do": _post_rule,
     "only_do": _post_rule,
     "lift_rule": _lift_rule,
+    "qualify": _qualify,
+    "unqualify": _qualify,
+    "require": _require,
+    "unrequire": _require,
+    "add_qual": lambda ctx, f, i: refs.add_qual(ctx, f),
+    "remove_qual": lambda ctx, f, i: refs.remove_qual(ctx, f),
     "query": _query,
     "clarify": _clarify,
 }
@@ -562,6 +603,7 @@ def _assemble(ctx: Dict) -> Dict:
             notes.append({"key": "replaces", "post": c["post"], "day": c["day"], "shift": c["shift"], "person": before, "by": who})
         _also_on(notes, state, c, who)
     notes += _still_holds(roster, orig, state)
+    notes += _no_longer_fit(orig, state)
     changes = _with_settings(ctx, changes)
     confirmable = bool(changes) and not blocked
     on_card = confirmable
@@ -615,6 +657,36 @@ def _still_holds(roster: Dict, orig: Dict, state: Dict) -> List[Dict]:
     return out
 
 
+def _no_longer_fit(orig: Dict, state: Dict) -> List[Dict]:
+    """Version 1.7, section 6: the card's one warning line, how many shifts placed before the plan and kept by it no longer
+    fit a required qualification.
+    CONTRACT-GAP(no-longer-fit): also after an \`unqualify\`, not only a new requirement; a shift that did not fit before,
+    and one this card fills, are not counted."""
+    n = sum(1 for (post, d, s), who in orig["cells"].items()
+            if state["cells"].get((post, d, s)) == who and fits(orig, who, post) and not fits(state, who, post))
+    return [{"key": "no_longer_fit", "shifts": n}] if n else []
+
+
+def _qual_changes(orig: Dict, state: Dict) -> List[Dict]:
+    """Version 1.7: the list first (removed, renamed, added, so a name is free before it is used), then people (one
+    change per qualification and direction), then posts."""
+    out = [{"op": "remove_qualification", "qualification": q} for q in orig["quals"] if q not in state["quals"]]
+    out += [{"op": "rename_qualification", "qualification": q, "name": name} for q, name in state["quals"].items()
+            if q in orig["quals"] and orig["quals"][q] != name]
+    out += [{"op": "add_qualification", "key": q, "name": name} for q, name in state["quals"].items() if q not in orig["quals"]]
+    for q in state["quals"]:
+        for on, have, had in ((True, state["holds"], orig["holds"]), (False, orig["holds"], state["holds"])):
+            people = [p for p in state["people"] if (p, q) in have and (p, q) not in had]
+            if people:
+                out.append({"op": "set_people_qualification", "people": people, "qualification": q, "on": on})
+    for post in state["posts"]:
+        for q in state["quals"]:
+            level = state["needs"].get((post, q))
+            if level != orig["needs"].get((post, q)):
+                out.append({"op": "set_post_requirement", "post": post, "qualification": q, "level": level})
+    return out
+
+
 def _diff(roster: Dict, orig: Dict, state: Dict) -> List[Dict]:
     out: List[Dict] = []
     for pid, name in state["people"].items():
@@ -630,6 +702,7 @@ def _diff(roster: Dict, orig: Dict, state: Dict) -> List[Dict]:
     out += [{"op": "remove_post", "post": pid} for pid in orig["posts"] if pid not in state["posts"]]
     out += [{"op": "rename_post", "post": pid, "name": name} for pid, name in state["posts"].items()
             if pid in orig["posts"] and orig["posts"][pid] != name]
+    out += _qual_changes(orig, state)
     # cells of a removed person or post go with it (implied, not listed)
     for post in state["posts"]:
         for (d, s) in roster["hours"]:
@@ -655,6 +728,7 @@ def _drop_unused_creations(ctx: Dict, changes: List[Dict]) -> List[Dict]:
     created. An \`ensure_person\` or answered \`offer_add\` creation that no surviving change uses is
     dropped."""
     used = {c.get("person") for c in changes if c["op"] in ("set_cell", "set_availability")}
+    used |= {p for c in changes if c["op"] == "set_people_qualification" for p in c["people"]}
     drop = {k for k, form in ctx["created"].items() if form in ("ensure_person", "offer_add") and k not in used}
     for k in drop:
         ctx["state"]["people"].pop(k, None)
@@ -672,7 +746,7 @@ from typing import Dict, List, Optional
 import resolver
 import rules
 from roster import Outcome, copy_state, question, refusal
-from validate import is_name_link
+from validate import is_name_link, qual_key
 
 KIND_QUESTION = {"person": "which_person", "post": "which_post"}
 
@@ -682,7 +756,7 @@ def entries(ctx: Dict, kind: str):
 
 
 def _live(ctx: Dict, kind: str) -> Dict:
-    return ctx["state"]["people"] if kind == "person" else ctx["state"]["posts"]
+    return ctx["state"][{"person": "people", "post": "posts", "qualification": "quals"}[kind]]
 
 
 def _bind(ctx: Dict, ref: Dict, kind: str, eid: str, how: str) -> str:
@@ -846,8 +920,8 @@ def pronoun_antecedent(ctx: Dict, ref: Dict) -> Optional[Dict]:
     if not forms or index is None:
         return None
     for form in reversed(forms[:index]):
-        if form["form"] == "rename" and ctx.get("rename_kind", {}).get(id(form["name"])) == "post":
-            continue  # version 1.5: a rename of a post names no person
+        if form["form"] == "rename" and ctx.get("rename_kind", {}).get(id(form["name"])) in ("post", "qualification"):
+            continue  # version 1.5: a rename of a post (1.7: or a qualification) names no person
         if form["form"] in ("add_person", "ensure_person", "remove_person", "rename"):
             people = [form["name"]]
         else:
@@ -916,11 +990,11 @@ def resolve_people(ctx: Dict, refs: List[Dict], put: bool = False) -> List[str]:
 
 
 def resolve_posts(ctx: Dict, refs: List[Dict]) -> List[str]:
+    """Posts named by a \`where\` list; \`{"group": "all"}\` (version 1.7, \`require\` / \`unrequire\`) is every post."""
     out: List[str] = []
     for ref in refs:
-        p = resolve_ref(ctx, ref, "post")
-        if p not in out:
-            out.append(p)
+        ids = list(ctx["state"]["posts"]) if "group" in ref else [resolve_ref(ctx, ref, "post")]
+        out += [i for i in ids if i not in out]
     return out
 
 
@@ -973,6 +1047,12 @@ def target_of(ctx: Dict, form: Dict) -> Dict[str, List[str]]:
         return ref["said"]
 
     kind = form["form"]
+    if "what" in form:
+        out["quals"] = ["all" if "group" in q else one(q) for q in form["what"]]
+    if kind in ("add_qual", "remove_qual"):
+        got = ctx["resolved"].get(id(form["name"]))
+        out["quals"] = ["new:" + form["store_as"] if kind == "add_qual" and got is None else one(form["name"])]
+        return out
     if kind in ("add_person", "ensure_person", "add_post"):
         got = ctx["resolved"].get(id(form["name"]))
         out["posts" if kind == "add_post" else "people"].append(got if isinstance(got, str) else "new:" + form["store_as"])
@@ -982,12 +1062,13 @@ def target_of(ctx: Dict, form: Dict) -> Dict[str, List[str]]:
         return out
     if kind == "rename":
         # CONTRACT-GAP(rename-target): a name found nowhere is listed with the people
-        out["posts" if ctx.get("rename_kind", {}).get(id(form["name"])) == "post" else "people"].append(one(form["name"]))
+        field = {"post": "posts", "qualification": "quals"}.get(ctx.get("rename_kind", {}).get(id(form["name"])), "people")
+        out.setdefault(field, []).append(one(form["name"]))
         return out
     for ref in form.get("who", []) + form.get("with", []):
         out["people"].append("all" if "group" in ref else one(ref))
     for ref in form.get("where", []):
-        out["posts"].append(one(ref))
+        out["posts"].append("all" if "group" in ref else one(ref))
     return out
 
 
@@ -1100,22 +1181,25 @@ def remove_entity(ctx: Dict, form: Dict, kind: str) -> None:
         del state["people"][eid]
         state["cells"] = {c: p for c, p in state["cells"].items() if p != eid}
         state["closed"] = {c for c in state["closed"] if c[0] != eid}
+        state["holds"] = {h for h in state["holds"] if h[0] != eid}
     else:
         del state["posts"][eid]
         state["cells"] = {c: p for c, p in state["cells"].items() if c[0] != eid}
         state["closed"] = {c for c in state["closed"] if c[1] != eid}
+        state["needs"] = {n: level for n, level in state["needs"].items() if n[0] != eid}
 
 
 # ---------------------------------------------------------------- version 1.5: rename
 
 
 def _person_or_post_answer(ctx: Dict, said: str) -> Optional[str]:
-    """A prior answer to the \`person_or_post\` question about \`said\`: {"choice": {"key": "person"|"post"}}."""
+    """A prior answer to the \`person_or_post\` question about \`said\`: {"choice": {"key": "person"|"post"}}
+    (version 1.7: or "qualification")."""
     key = resolver.normalise(said)
     for a in ctx["answers"]:
         if a.get("reason") == "person_or_post" and resolver.normalise(a.get("said") or "") == key:
             c = a.get("choice") if isinstance(a.get("choice"), dict) else {}
-            if c.get("key") in ("person", "post"):
+            if c.get("key") in ("person", "post", "qualification"):
                 return c["key"]
     return None
 
@@ -1126,12 +1210,15 @@ def _rename_target(ctx: Dict, ref: Dict):
     the \`said\` rules of \`remove_person\`: one entry exactly is used; a close spelling or two entries ask
     (which_person / which_post); nothing is \`not_on_roster\` (never an offer to add).
     ruled(rename-both): a name found among the people and among the posts asks \`person_or_post\`, unless exactly one
-    of the two lookups is exact (then that one), or an answer to \`person_or_post\` says which."""
+    of the two lookups is exact (then that one), or an answer to \`person_or_post\` says which.
+    Version 1.7: the list of qualifications is a third lookup, always exact (\`find_qual\`).
+    CONTRACT-GAP(rename-which-kind): found in more than one asks the same \`person_or_post\`, its choices the kinds found
+    (\`person\`, \`post\`, \`qualification\`)."""
     if "same_as" in ref:
         b = ctx["bound"].get(ref["same_as"])
         deferred = ctx.get("deferred", {}).get(ref["same_as"])
         kind = b["kind"] if b else (deferred[1] if deferred else "person")
-        return kind, resolve_ref(ctx, ref, kind)
+        return kind, resolve_qual(ctx, ref) if kind == "qualification" else resolve_ref(ctx, ref, kind)
     if pronoun_antecedent(ctx, ref) is not None:
         return "person", resolve_ref(ctx, ref, "person")
     said = ref["said"]
@@ -1148,13 +1235,16 @@ def _rename_target(ctx: Dict, ref: Dict):
             continue  # removed by an earlier form of the sentence
         if r["status"] != "none":
             found[kind] = r
-    if len(found) == 2:
+    qual = find_qual(ctx, said)
+    if qual:
+        found["qualification"] = {"status": "exact", "id": qual}
+    if len(found) > 1:
         chosen = _person_or_post_answer(ctx, said)
         exact = [k for k, r in found.items() if r["status"] == "exact"]
-        if chosen is None and len(exact) == 1:
+        if chosen not in found and len(exact) == 1:
             chosen = exact[0]
-        if chosen is None:
-            raise question("person_or_post", [{"key": "person"}, {"key": "post"}], said)
+        if chosen not in found:
+            raise question("person_or_post", [{"key": k} for k in (exact or found)], said)
         found = {chosen: found[chosen]}
     if not found:
         raise refusal("not_on_roster", said)
@@ -1216,6 +1306,9 @@ def rename_entity(ctx: Dict, form: Dict) -> None:
     ref = form["name"]
     kind, eid = _rename_target(ctx, ref)
     ctx.setdefault("rename_kind", {})[id(ref)] = kind
+    if kind == "qualification":
+        _rename_qual(ctx, eid, form["store_as"].strip())
+        return
     live = _live(ctx, kind)
     if eid not in live:
         raise refusal("not_on_roster", ref["said"])
@@ -1231,6 +1324,109 @@ def rename_entity(ctx: Dict, form: Dict) -> None:
         if rid == eid:
             ctx.setdefault("renamed", {}).setdefault(kind, []).append((rid, name))
             listed[i] = (rid, store_as)
+
+
+# ---------------------------------------------------------------- version 1.7: qualifications
+
+QUAL_NAME_MAX = 24  # packages/core/src/service/qualifications.ts, QUALIFICATION_NAME_MAX
+
+
+def _qual_named(ctx: Dict, name: str) -> Optional[str]:
+    return next((q for q, n in ctx["state"]["quals"].items() if qual_key(n) == qual_key(name)), None)
+
+
+def find_qual(ctx: Dict, said: str) -> Optional[str]:
+    """The qualification \`said\` names: ignoring case and surrounding spaces, no other matching (contract-v1.7.md
+    section 3). One renamed earlier in the sentence is still found by its old name, as people and posts are."""
+    old = [q for q, n in ctx.get("renamed", {}).get("qualification", []) if qual_key(n) == qual_key(said) and q in ctx["state"]["quals"]]
+    return _qual_named(ctx, said) or (old[0] if old else None)
+
+
+def resolve_qual(ctx: Dict, ref: Dict) -> str:
+    """The qualification a reference names, or the refusal \`no_such_qualification\`."""
+    if "same_as" in ref:
+        b = ctx["bound"].get(ref["same_as"])
+        if b is None:
+            raise refusal(ctx["failed_ids"].get(ref["same_as"], "no_such_qualification"), ref["said"])
+        if b["kind"] != "qualification":
+            raise refusal("invalid_forms", ref["said"])
+        found = b["id"] if b["id"] in ctx["state"]["quals"] else None
+    else:
+        found = find_qual(ctx, ref["said"])
+    if found is None:
+        if "id" in ref:
+            ctx["failed_ids"][ref["id"]] = "no_such_qualification"
+        raise refusal("no_such_qualification", ref["said"])
+    return _bind(ctx, ref, "qualification", found, "exact")
+
+
+def resolve_quals(ctx: Dict, what: List[Dict], create: bool = False) -> List[str]:
+    """Qualifications named by a \`what\` list; \`{"group": "all"}\` is every one of the list. \`create\` (\`qualify\`,
+    \`require\`): a name not in the list is added to it, as said."""
+    out: List[str] = []
+    for ref in what:
+        if "group" in ref:
+            ids = list(ctx["state"]["quals"])
+        elif create and find_qual(ctx, ref["said"]) is None:
+            ids = [_bind(ctx, ref, "qualification", _new_qual(ctx, ref["said"]), "created")]
+        else:
+            ids = [resolve_qual(ctx, ref)]
+        out += [i for i in ids if i not in out]
+    return out
+
+
+def _check_length(name: str) -> None:
+    # CONTRACT-GAP(qual-name-length): the contract gives the limit for \`add_qual\` only; the app's list refuses a longer
+    # name however it gets there, so \`qualify\` / \`require\` creating one and \`rename\` are refused too
+    if len(name) > QUAL_NAME_MAX:
+        raise refusal("name_too_long", name)
+
+
+def _new_qual(ctx: Dict, name: str) -> str:
+    name = name.strip()
+    _check_length(name)
+    key = "new:" + name
+    if key in ctx["state"]["quals"]:
+        raise refusal("name_taken", name)
+    ctx["state"]["quals"][key] = name
+    return key
+
+
+def add_qual(ctx: Dict, form: Dict) -> None:
+    """\`add_qual\`: a name already in the list is \`name_taken\`; the reference is still bound to it, as \`add_entity\`."""
+    ref = form["name"]
+    found = _qual_named(ctx, form["store_as"]) or _qual_named(ctx, ref["said"])
+    if found:
+        _bind(ctx, ref, "qualification", found, "exact")
+        raise refusal("name_taken", ref["said"])
+    _bind(ctx, ref, "qualification", _new_qual(ctx, form["store_as"]), "created")
+
+
+def remove_qual(ctx: Dict, form: Dict) -> None:
+    """\`remove_qual\`: out of the list, off everyone who holds it and every post that asks for it; the card's
+    \`qualification_in_use\` note says how many of each (zeros too)."""
+    q = resolve_qual(ctx, form["name"])
+    state = ctx["state"]
+    if q in ctx["orig"]["quals"]:
+        ctx["notes"].append({"key": "qualification_in_use", "qualification": q,
+                             "people": sum(1 for (_, x) in state["holds"] if x == q),
+                             "posts": sum(1 for (_, x) in state["needs"] if x == q)})
+    del state["quals"][q]
+    state["holds"] = {h for h in state["holds"] if h[1] != q}
+    state["needs"] = {n: level for n, level in state["needs"].items() if n[1] != q}
+
+
+def _rename_qual(ctx: Dict, q: str, store_as: str) -> None:
+    """CONTRACT-GAP(rename-qual-refusals): refused as \`add_qual\` is (\`name_taken\`, \`name_too_long\`); the name it has
+    already is \`nothing_to_do\`. The new name is always the whole name (rename-part is for people and posts)."""
+    quals = ctx["state"]["quals"]
+    if quals[q] == store_as:
+        raise refusal("nothing_to_do", store_as)
+    if _qual_named(ctx, store_as) not in (None, q):
+        raise refusal("name_taken", store_as)
+    _check_length(store_as)
+    ctx.setdefault("renamed", {}).setdefault("qualification", []).append((q, quals[q]))
+    quals[q] = store_as
 `,_=`"""Availability rules (label guide, sections 5, 6 "Post rules" and 7).
 
 A rule is not stored: it is a set of closed availability cells (person, post, day, start) in the
@@ -1439,11 +1635,15 @@ An answer is {"query": kind, "on": "roster" | "card", "rows": [...]}, rows in ro
   post (or for any post when none is named).
 - \`workload\` (version 1.5): {"query", "on", "rank", "posts", "slots", "rows"}, rows {person, shifts, hours}
   (\`_workload\`); \`posts\` / \`slots\` the question's scope (null when it named none).
+- version 1.7, the qualification questions (\`_qualifications\`), each with the scope it named:
+  \`who_holds\` {quals, rows {person, qualification}}, \`quals_of\` {people, rows {person, qualification}}, \`post_needs\`
+  {posts, rows {post, qualification, level}}, \`who_fits\` {posts, rows {post, person}}, \`quals\` {rows {qualification}}.
 """
 from typing import Dict, List, Optional
 
 from rules import is_closed
 from roster import Hour, question, refusal
+from validate import QUAL_QUERIES
 
 
 def answer(roster: Dict, state: Dict, spec: Dict, on: str) -> Dict:
@@ -1454,6 +1654,8 @@ def answer(roster: Dict, state: Dict, spec: Dict, on: str) -> Dict:
     post_order = list(state["posts"])
     if spec["kind"] == "workload":
         return _workload(roster, state, spec, on)
+    if spec["kind"] in QUAL_QUERIES:
+        return _qualifications(state, spec, on)
     if spec["kind"] in ("who_is_on", "shifts_of"):
         for (d, s) in hours:
             for p in post_order:
@@ -1521,6 +1723,35 @@ def _workload(roster: Dict, state: Dict, spec: Dict, on: str) -> Dict:
 def _hours(minutes: int):
     h = minutes / 60
     return int(h) if minutes % 60 == 0 else round(h, 2)
+
+
+def fits(state: Dict, person: str, post: str) -> bool:
+    """Version 1.7: the person holds every qualification the post requires (a preferred one is not needed)."""
+    return all((person, q) in state["holds"] for (p, q), level in state["needs"].items() if p == post and level == "required")
+
+
+def _qualifications(state: Dict, spec: Dict, on: str) -> Dict:
+    """Contract-v1.7.md section 4.4. Rows in roster order, then in the list's order; none is an answer too ("nobody is
+    a driver yet"). \`who_fits\` reads qualifications only, never availability."""
+    kind, quals = spec["kind"], list(state["quals"])
+    people = [p for p in state["people"] if spec["people"] is None or p in spec["people"]]
+    posts = [p for p in state["posts"] if spec["posts"] is None or p in spec["posts"]]
+    out: Dict = {"query": kind, "on": on}
+    if kind == "who_holds":
+        out["quals"] = spec["quals"]
+        out["rows"] = [{"person": p, "qualification": q} for q in spec["quals"] for p in people if (p, q) in state["holds"]]
+    elif kind == "quals_of":
+        out["people"] = spec["people"]
+        out["rows"] = [{"person": p, "qualification": q} for p in people for q in quals if (p, q) in state["holds"]]
+    elif kind == "post_needs":
+        out["posts"] = spec["posts"]
+        out["rows"] = [{"post": p, "qualification": q, "level": state["needs"][(p, q)]} for p in posts for q in quals if (p, q) in state["needs"]]
+    elif kind == "who_fits":
+        out["posts"] = spec["posts"]
+        out["rows"] = [{"post": p, "person": who} for p in posts for who in people if fits(state, who, p)]
+    else:
+        out["rows"] = [{"qualification": q} for q in quals]
+    return out
 
 
 PAIRING_LIMIT = 5  # one more than the four listed choices: enough to know the answer is typed
@@ -1800,7 +2031,11 @@ def load(fixture: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def initial_state(fixture: Dict[str, Any], roster: Dict[str, Any]) -> Dict[str, Any]:
-    """The editable roster: people and posts (ordered dicts id -> name), cells, closed cells."""
+    """The editable roster: people and posts (ordered dicts id -> name), cells, closed cells. Version 1.7: \`quals\`
+    (ordered dict key -> name; the key is the list's name, or \`new:<name>\` once a form adds one), \`holds\` (pairs
+    (person, key)) and \`needs\` ((post, key) -> level).
+    CONTRACT-GAP(holds-same-name): \`holds\` and \`needs\` name people and posts, so entries with the same full name share
+    what is written there."""
     cells = {}
     for a in fixture.get("assignments", []):
         cells[(a["post"], _day(a.get("day"), roster), a["shift"])] = a["person"]
@@ -1812,6 +2047,9 @@ def initial_state(fixture: Dict[str, Any], roster: Dict[str, Any]) -> Dict[str, 
         "posts": dict(roster["posts"]),
         "cells": cells,
         "closed": closed,
+        "quals": {q: q for q in fixture.get("quals", [])},
+        "holds": {(pid, q) for pid, name in roster["people"] for q in fixture.get("holds", {}).get(name, [])},
+        "needs": {(pid, n["q"]): n["level"] for pid, name in roster["posts"] for n in fixture.get("needs", {}).get(name, [])},
     }
 
 
@@ -1820,7 +2058,8 @@ def _day(day: Optional[str], roster: Dict[str, Any]) -> Optional[str]:
 
 
 def copy_state(state: Dict[str, Any]) -> Dict[str, Any]:
-    return {"people": dict(state["people"]), "posts": dict(state["posts"]), "cells": dict(state["cells"]), "closed": set(state["closed"])}
+    return {"people": dict(state["people"]), "posts": dict(state["posts"]), "cells": dict(state["cells"]), "closed": set(state["closed"]),
+            "quals": dict(state["quals"]), "holds": set(state["holds"]), "needs": dict(state["needs"])}
 
 
 # ---------------------------------------------------------------- windows
@@ -2226,7 +2465,10 @@ Forms are contract version 1.2 (contract-v1.md, contract-v1.1.md and contract-v1
 the \`days\` items \`outside\` and \`day_after_tomorrow\` (neither is a range or stretch end). Version 1.2 adds
 the roster settings \`set_hours\`, \`set_shifts\`, \`fill_roster\`, \`clear_roster\` (\`_check_setting\`) and the
 \`not_supported\` reason \`scoped_setting\`. Version 1.5 (contract-v1.5.md) adds the form \`rename\` (a person or a post: the
-planner looks the name up) and the query kind \`workload\` with its \`rank\` (\`_check_query\`).
+planner looks the name up) and the query kind \`workload\` with its \`rank\` (\`_check_query\`). Version 1.7
+(contract-v1.7.md) adds the qualification forms \`qualify\`, \`unqualify\`, \`require\`, \`unrequire\`, \`add_qual\`,
+\`remove_qual\` with \`what\` (\`_check_what\`), five query kinds, the \`not_supported\` reason \`qualification\`, and the
+fixture keys \`quals\`, \`holds\`, \`needs\` (\`_check_quals\`).
 
 Each validator returns a list of error strings; an empty list means valid.
 """
@@ -2253,20 +2495,28 @@ PLANNER_QUESTIONS = ["which_person", "which_post", "offer_add", "create_or_reuse
 WHICH_END = ["start", "end"]
 # Pilot ruling R7: two people for one post and shift is one \`assign\` with two people; the parser no
 # longer emits not_supported(two_in_one_shift). The key stays as the planner's own outcome.
-NOT_SUPPORTED = ["custom_shift", "scoped_post_rule", "outside_period", "move", "condition", "other", "scoped_setting"]
-PLANNER_REFUSALS = ["not_on_roster", "already_on_roster", "nothing_to_do", "no_days", "no_such_shift", "no_feasible_pairing", "two_in_one_shift", "invalid_forms"]
+NOT_SUPPORTED = ["custom_shift", "scoped_post_rule", "outside_period", "move", "condition", "other", "scoped_setting", "qualification"]
+PLANNER_REFUSALS = ["not_on_roster", "already_on_roster", "nothing_to_do", "no_days", "no_such_shift", "no_feasible_pairing", "two_in_one_shift", "invalid_forms",
+                    "no_such_qualification", "name_taken", "name_too_long"]
 NOT_DONE_REASONS = NOT_SUPPORTED + [r for r in PLANNER_REFUSALS if r != "invalid_forms"]
-NOT_DONE_ACTIONS = ["assign", "unassign", "swap", "replace", "add_person", "ensure_person", "remove_person", "add_post", "remove_post", "rename", "cant_work", "only_work", "cant_do", "only_do", "lift_rule", "query", "not_supported"]
+NOT_DONE_ACTIONS = ["assign", "unassign", "swap", "replace", "add_person", "ensure_person", "remove_person", "add_post", "remove_post", "rename", "cant_work", "only_work", "cant_do", "only_do", "lift_rule", "query", "not_supported",
+                    "qualify", "unqualify", "require", "unrequire", "add_qual", "remove_qual"]
 WAITING = ["kept", "replaced", "dropped", "still_waiting"]
 REFUSALS = NOT_SUPPORTED + PLANNER_REFUSALS
-QUERY_KINDS = ["who_is_on", "shifts_of", "who_is_free", "workload"]
+# version 1.7: the qualification questions -> the one key each takes (and needs), None for \`quals\`
+QUAL_QUERIES = {"who_holds": "what", "quals_of": "who", "post_needs": "where", "who_fits": "where", "quals": None}
+QUERY_KINDS = ["who_is_on", "shifts_of", "who_is_free", "workload"] + list(QUAL_QUERIES)
+# version 1.7: the level of a post's requirement
+LEVELS = ["required", "preferred"]
 # version 1.5: \`rank\` of a \`workload\` query (required there, never on another kind)
 WORKLOAD_RANKS = ["most", "fewest", "both", "all"]
-NOTE_KEYS = ["read_as", "replaces", "also_on", "still_unavailable", "similar_exists", "skipped", "still_holds", "ambiguous_rule"]
+NOTE_KEYS = ["read_as", "replaces", "also_on", "still_unavailable", "similar_exists", "skipped", "still_holds", "ambiguous_rule",
+             "qualification_in_use", "no_longer_fit"]
 # version 1.2: one pass-through change per setting form (the goal as written, in canonical form)
 SETTING_FORMS = ["set_hours", "set_shifts", "fill_roster", "clear_roster"]
 # version 1.5: rename_person / rename_post {person|post, name}
-CHANGE_OPS = ["add_person", "remove_person", "rename_person", "add_post", "remove_post", "rename_post", "set_cell", "set_availability"] + SETTING_FORMS
+CHANGE_OPS = ["add_person", "remove_person", "rename_person", "add_post", "remove_post", "rename_post", "set_cell", "set_availability",
+              "add_qualification", "rename_qualification", "remove_qualification", "set_people_qualification", "set_post_requirement"] + SETTING_FORMS
 # version 1.2 key order (contract-v1.2.md, "Schema and canonical form")
 SET_HOURS_KEYS = ["start", "end", "longer", "shorter"]
 SHIFT_NUMBERS = ["count", "length", "max_length", "min_length", "min_break", "max_shifts_each", "max_hours_each"]
@@ -2294,7 +2544,8 @@ FORM_FIELDS = {
     "cant_do": (["who", "where"], ["when", "except"]),
     "only_do": (["who", "where"], ["when", "except"]),
     "lift_rule": (["who"], ["where", "when"]),
-    "query": (["kind"], ["rank", "who", "where", "when"]),
+    # version 1.7: two shapes in the schema (as set_hours has several), told apart by \`kind\`, which _check_query requires
+    "query": ([], ["kind", "rank", "who", "where", "when", "what"]),
     "clarify": (["said", "why"], ["choices", "who", "where", "when", "except"]),
     "not_supported": (["said", "why"], []),
     # version 1.2 (contract-v1.2.md): which keys must be present is checked in _check_setting
@@ -2302,6 +2553,13 @@ FORM_FIELDS = {
     "set_shifts": ([], SET_SHIFTS_KEYS),
     "fill_roster": ([], []),
     "clear_roster": ([], []),
+    # version 1.7 (contract-v1.7.md section 4)
+    "qualify": (["who", "what"], []),
+    "unqualify": (["who", "what"], []),
+    "require": (["where", "what", "level"], []),
+    "unrequire": (["where", "what"], []),
+    "add_qual": (["name", "store_as"], []),
+    "remove_qual": (["name"], []),
 }
 
 
@@ -2367,7 +2625,7 @@ def _refs_in_order(forms: List[Any]):
             if field == "name":
                 items = [value]
                 # version 1.5: the name of a \`rename\` may be a person or a post (ANY_KIND)
-                kind = "post" if form.get("form") in ("add_post", "remove_post") else ANY_KIND if form.get("form") == "rename" else "person"
+                kind = NAME_KIND.get(form.get("form"), "person")
             else:
                 items = value if isinstance(value, list) else []
                 kind = "post" if field == "where" else "person"
@@ -2380,13 +2638,14 @@ def _refs_in_order(forms: List[Any]):
                             yield "person", r, [r.get("said")]
                     continue
                 names = [ref.get("said")]
-                if field == "name" and form.get("form") in ("add_person", "add_post", "rename"):
+                if field == "name" and form.get("form") in ("add_person", "add_post", "add_qual", "rename"):
                     names.append(form.get("store_as"))
                 yield kind, ref, names
 
 
-#: Version 1.5: the kind of the \`name\` of a \`rename\` (a person or a post) for a link by name.
+#: Version 1.5: the kind of the \`name\` of a \`rename\` (a person, a post or, version 1.7, a qualification) for a link by name.
 ANY_KIND = "any"
+NAME_KIND = {"add_post": "post", "remove_post": "post", "add_qual": "qualification", "remove_qual": "qualification", "rename": ANY_KIND}
 
 
 def _same_kind(a: str, b: str) -> bool:
@@ -2443,6 +2702,8 @@ def _check_form(form: Dict, where: str, errs: List[str], ids: Dict[str, str]) ->
             errs.append(f"{where}.{field}: must be a list")
             continue
         for i, r in enumerate(refs):
+            if field == "where" and kind in ("require", "unrequire") and r == {"group": "all"}:
+                continue  # version 1.7. CONTRACT-GAP(every-post-except): with no \`except\`, which the contract does not show
             _check_ref(r, f"{where}.{field}[{i}]", errs, ids, allow_group=(field == "who" and kind not in ("swap", "replace")))
     if kind == "swap" and isinstance(form.get("who"), list) and len(form["who"]) != 2:
         errs.append(f"{where}.who: swap takes exactly two people")
@@ -2461,6 +2722,14 @@ def _check_form(form: Dict, where: str, errs: List[str], ids: Dict[str, str]) ->
                 continue
             for i, w in enumerate(form[field]):
                 _check_window(w, f"{where}.{field}[{i}]", errs)
+    if "what" in form:
+        _check_what(form, where, errs)
+    if kind in ("qualify", "unqualify", "require", "unrequire"):
+        for f in ("who", "where"):
+            if isinstance(form.get(f), list) and not form[f]:
+                errs.append(f"{where}.{f}: must name at least one")
+    if kind == "require" and form.get("level") not in LEVELS:
+        errs.append(f"{where}.level: one of {LEVELS}")
     if "store_as" in form and not _is_str(form["store_as"]):
         errs.append(f"{where}.store_as: must be a non-empty string")
     if kind == "query":
@@ -2500,6 +2769,77 @@ def _check_query(form: Dict, where: str, errs: List[str]) -> None:
             errs.append(f"{where}.who: not with kind workload (a named person is shifts_of)")
     elif "rank" in form:
         errs.append(f"{where}.rank: only with kind workload")
+    if form.get("kind") in QUAL_QUERIES:
+        # CONTRACT-GAP(qual-query-keys): each kind takes only the key the contract shows it with; \`when\` on \`who_fits\`
+        # would be \`who_is_free\`
+        takes = QUAL_QUERIES[form["kind"]]
+        for f in ("who", "where", "when", "what"):
+            if f == takes:
+                if not form.get(f):
+                    errs.append(f"{where}.{f}: required with kind {form['kind']}")
+            elif f in form:
+                errs.append(f"{where}.{f}: not with kind {form['kind']}")
+    elif "what" in form:
+        errs.append(f"{where}.what: only with kind who_holds")
+
+
+# ----------------------------------------------------------------- version 1.7 qualifications
+
+
+def _check_what(form: Dict, where: str, errs: List[str]) -> None:
+    """Contract-v1.7.md section 3: a non-empty list of {"said"}, never an \`id\` or \`same_as\`; \`unrequire\` also takes
+    {"group": "all"}."""
+    what = form["what"]
+    if not isinstance(what, list) or not what:
+        errs.append(f"{where}.what: must name at least one qualification")
+        return
+    for i, q in enumerate(what):
+        if q == {"group": "all"} and form["form"] == "unrequire":
+            continue
+        if not isinstance(q, dict) or set(q) != {"said"} or not _is_str(q["said"]):
+            errs.append(f"{where}.what[{i}]: {{said}}" + (" or {group: all}" if form["form"] == "unrequire" else ""))
+
+
+def qual_key(name: str) -> str:
+    """Version 1.7: qualification names are compared ignoring case and surrounding spaces, and in no other way."""
+    return name.strip().casefold()
+
+
+def _check_quals(fx: Dict, errs: List[str]) -> None:
+    """The fixture keys of version 1.7: \`quals\` the team's list, \`holds\` {person name: [names]}, \`needs\` {post name:
+    [{q, level}]}. People, posts and qualifications are named exactly as the fixture lists them."""
+    quals = fx.get("quals", [])
+    if not isinstance(quals, list) or any(not _is_str(q) or q.startswith("new:") for q in quals):
+        errs.append("quals: a list of names, not starting with 'new:'")
+        return
+    if len({qual_key(q) for q in quals}) != len(quals):
+        errs.append("quals: names must be unique (ignoring case)")
+
+    def names_of(field: str) -> List[Any]:
+        items = fx.get(field)
+        return [e.get("name") for e in items if isinstance(e, dict)] if isinstance(items, list) else []
+
+    for field, owners in (("holds", "people"), ("needs", "posts")):
+        table = fx.get(field, {})
+        if not isinstance(table, dict):
+            errs.append(f"{field}: an object keyed by name")
+            continue
+        for name, items in table.items():
+            where = f"{field}[{name}]"
+            if name not in names_of(owners):
+                errs.append(f"{where}: not one of the {owners}")
+            if not isinstance(items, list):
+                errs.append(f"{where}: a list")
+                continue
+            if field == "needs":
+                if any(not isinstance(n, dict) or set(n) != {"q", "level"} or n["level"] not in LEVELS for n in items):
+                    errs.append(f"{where}: a list of {{q, level: required|preferred}}")
+                    continue
+                items = [n["q"] for n in items]
+            if any(q not in quals for q in items):
+                errs.append(f"{where}: names of quals")
+            elif len(set(items)) != len(items):
+                errs.append(f"{where}: a qualification twice")
 
 
 # ----------------------------------------------------------------- version 1.2 settings
@@ -2672,7 +3012,7 @@ def validate_fixture(fx: Any) -> List[str]:
     errs: List[str] = []
     if not isinstance(fx, dict):
         return ["fixture must be an object"]
-    _keys(fx, ["mode", "start_date", "today", "weekend", "weekdays", "shifts", "people", "posts", "assignments", "unavailable", "waiting_card", "note", "close", "open"], "fixture", errs)
+    _keys(fx, ["mode", "start_date", "today", "weekend", "weekdays", "shifts", "people", "posts", "assignments", "unavailable", "waiting_card", "note", "close", "open", "quals", "holds", "needs"], "fixture", errs)
     mode = fx.get("mode")
     if mode not in ("7d", "24h"):
         errs.append("mode: '7d' or '24h'")
@@ -2746,6 +3086,7 @@ def validate_fixture(fx: Any) -> List[str]:
             seen.add(key)
     for i, u in enumerate(fx.get("unavailable", [])):
         cell_ok(u, f"unavailable[{i}]", ["person", "post", "day", "shift"])
+    _check_quals(fx, errs)
     if "waiting_card" in fx:
         wc = fx["waiting_card"]
         if not isinstance(wc, dict):
@@ -2811,7 +3152,7 @@ def validate_response(r: Any, gold: bool = True) -> List[str]:
                 errs.append(f"not_done[{i}].why: one of {NOT_DONE_REASONS}")
             elif n.get("action") not in NOT_DONE_ACTIONS:
                 errs.append(f"not_done[{i}].action: one of {NOT_DONE_ACTIONS}")
-            elif not isinstance(n.get("target"), dict) or any(not isinstance(n["target"].get(k, []), list) for k in ("people", "posts")):
+            elif not isinstance(n.get("target"), dict) or any(not isinstance(n["target"].get(k, []), list) for k in ("people", "posts", "quals")):
                 errs.append(f"not_done[{i}].target: {{people: [...], posts: [...]}}")
         for i, a in enumerate(r.get("answers", [])):
             if not isinstance(a, dict) or a.get("query") not in QUERY_KINDS or a.get("on") not in ("roster", "card") or not isinstance(a.get("rows"), list):
