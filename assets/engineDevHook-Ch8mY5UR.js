@@ -1,0 +1,1 @@
+import"./engine-DAxg5gWD.js";import"./ChatPanel-Ddx2rDnm.js";import"./index-3YYkin7S.js";import"./preload-helper-BNJYuuvp.js";import"./parseDebug-DRIzHNCH.js";import"./modelCache-CpIcOEAR.js";function m(t){return null}export{m as installFreeTextDevHook};
