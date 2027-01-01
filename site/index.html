@@ -305,7 +305,7 @@
   .live .try-open { visibility: hidden; }
 
   /* Built differently */
-  .different { padding-block: clamp(5rem, 9vw, 8.5rem) clamp(4.5rem, 8vw, 8rem); }
+  .different { padding-block: clamp(5rem, 9vw, 8.5rem) clamp(1rem, 1.7vw, 1.5rem); }
   .different h2 { max-width: 16ch; margin-block-end: clamp(2rem, 4vw, 3.5rem); }
   .panels { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: clamp(1rem, 1.7vw, 1.5rem); }
   .panel { position: relative; overflow: hidden; border-radius: var(--radius); --pad: clamp(1.5rem, 3.6vw, 3.25rem); }
@@ -360,6 +360,32 @@
   .rules li { display: flex; align-items: flex-start; gap: .6rem; font-weight: 500; line-height: 1.4; }
   .tick { display: grid; place-items: center; flex: none; inline-size: 1.5rem; block-size: 1.5rem; border-radius: 50%; background: var(--green); color: var(--white); }
   .tick .icon { inline-size: .95rem; block-size: .95rem; stroke-width: 3.5; }
+
+  /* Coming soon: what the staff will fill in themselves */
+  .coming { padding-block-end: clamp(5rem, 9vw, 8.5rem); }
+  .coming .panel { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(1.5rem, 4vw, 4rem); padding: var(--pad) var(--pad) 0; background: var(--pink); }
+  .coming .copy { padding-block-end: var(--pad); }
+  .coming-top { display: flex; align-items: center; gap: .75rem; margin-block-end: 1.25rem; font: 700 1.125rem/1.3 var(--head); }
+  .coming-chip { padding: .4rem 1rem; border-radius: 99rem; background: var(--yellow); font-size: 1rem; }
+  .coming h2 { font-size: clamp(2.1rem, 4vw, 3.5rem); }
+  .coming h2 + p { max-inline-size: 34rem; margin-block-start: 1.25rem; }
+  .coming ol { display: grid; gap: .75rem; margin-block: 1.75rem; counter-reset: step; }
+  .coming li { display: flex; align-items: center; gap: .8rem; font-weight: 500; counter-increment: step; }
+  .coming li::before { content: counter(step); display: grid; place-items: center; flex: none; inline-size: 2rem; block-size: 2rem; border-radius: 50%; background: var(--ink); color: var(--white); font: 700 1rem/1 var(--head); }
+  .coming-lock { display: flex; align-items: center; gap: .6rem; font-size: 1rem; }
+  .coming-phone { align-self: end; justify-self: center; inline-size: min(100%, 21rem); padding: 1.6rem 1.1rem 1.4rem; border: 9px solid var(--ink); border-block-end: 0; border-radius: 2.6rem 2.6rem 0 0; background: var(--white); box-shadow: var(--shadow); }
+  .coming-phone strong { display: block; font: 800 1.35rem/1.12 var(--head); }
+  .coming-phone > small { display: block; margin-block: .15rem .8rem; color: var(--ink-soft); font-size: .85rem; }
+  .coming-days { display: grid; grid-template-columns: 3.4rem 1fr 1fr; gap: .45rem; align-items: center; font-size: .9rem; font-weight: 500; }
+  .coming-days small { color: var(--ink-soft); font-size: .8rem; text-align: center; }
+  .coming-days :is(.yes, .no) { padding-block: .42rem; border-radius: .8rem; background: #f0effd; text-align: center; white-space: nowrap; }
+  .coming-days .no { background: var(--ink); color: var(--white); }
+  .coming-send { margin-block-start: 1rem; padding: .65rem; border-radius: 99rem; background: var(--indigo); color: var(--white); font: 700 1rem/1.3 var(--head); text-align: center; }
+  @media (max-width: 860px) {
+    .coming .panel { grid-template-columns: minmax(0, 1fr); }
+    .coming .copy { padding-block-end: 0; }
+    .coming-phone { inline-size: min(84%, 21rem); }
+  }
 
   /* Two measured numbers */
   .numbers { padding-block-end: clamp(5rem, 9vw, 8.5rem); }
@@ -1005,6 +1031,37 @@
     </div>
   </section>
 
+  <section class="coming wrap" id="team-link" aria-labelledby="teamLinkTitle">
+    <article class="panel">
+      <div class="copy">
+        <p class="coming-top"><span class="coming-chip" data-i18n="tl_soon">Coming soon</span><span data-i18n="tl_name">Team Link</span></p>
+        <h2 id="teamLinkTitle" data-i18n="tl_title">Your team fills in when they can work</h2>
+        <p data-i18n="tl_text">No more chasing messages. Each person marks their week from their own phone, and it lands in your roster</p>
+        <ol>
+          <li><span data-i18n="tl_1">You send each person a private link</span></li>
+          <li><span data-i18n="tl_2">They mark when they can work</span></li>
+          <li><span data-i18n="tl_3">You approve, and it's in the roster</span></li>
+        </ol>
+        <p class="coming-lock"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg><span data-i18n="tl_lock">Staff see only their own answers, you see them all</span></p>
+      </div>
+      <!-- A drawing of the staff's page, not a screen: the page is not built yet -->
+      <div class="coming-phone" aria-hidden="true">
+        <strong data-i18n="tl_av">Availability</strong>
+        <small><bdi dir="ltr">3–9</bdi> <span data-i18n="tl_month">Jan</span></small>
+        <div class="coming-days">
+          <span></span><small data-i18n="tl_mor">Morning</small><small data-i18n="tl_eve">Evening</small>
+          <span data-i18n="tl_d1">Sun</span><span class="yes" data-i18n="tl_can">Can</span><span class="yes" data-i18n="tl_can">Can</span>
+          <span data-i18n="tl_d2">Mon</span><span class="no" data-i18n="tl_cant">Can't</span><span class="yes" data-i18n="tl_can">Can</span>
+          <span data-i18n="tl_d3">Tue</span><span class="yes" data-i18n="tl_can">Can</span><span class="no" data-i18n="tl_cant">Can't</span>
+          <span data-i18n="tl_d4">Wed</span><span class="yes" data-i18n="tl_can">Can</span><span class="yes" data-i18n="tl_can">Can</span>
+          <span data-i18n="tl_d5">Thu</span><span class="no" data-i18n="tl_cant">Can't</span><span class="yes" data-i18n="tl_can">Can</span>
+          <span data-i18n="tl_d6">Fri</span><span class="yes" data-i18n="tl_can">Can</span><span class="yes" data-i18n="tl_can">Can</span>
+        </div>
+        <div class="coming-send" data-i18n="tl_send">Send</div>
+      </div>
+    </article>
+  </section>
+
   <section class="numbers wrap" id="numbers">
     <h2 data-i18n="n_title">Measured, not promised</h2>
     <div class="figures">
@@ -1345,6 +1402,27 @@
       s_r3: "One post at a time",
       s_r4: "No two shifts in a row",
       s_r5: "Only people with the required qualification",
+      tl_soon: "Coming soon",
+      tl_name: "Team Link",
+      tl_title: "Your team fills in when they can work",
+      tl_text: "No more chasing messages. Each person marks their week from their own phone, and it lands in your roster",
+      tl_1: "You send each person a private link",
+      tl_2: "They mark when they can work",
+      tl_3: "You approve, and it's in the roster",
+      tl_lock: "Staff see only their own answers, you see them all",
+      tl_av: "Availability",
+      tl_month: "Jan",
+      tl_mor: "Morning",
+      tl_eve: "Evening",
+      tl_d1: "Sun",
+      tl_d2: "Mon",
+      tl_d3: "Tue",
+      tl_d4: "Wed",
+      tl_d5: "Thu",
+      tl_d6: "Fri",
+      tl_can: "Can",
+      tl_cant: "Can't",
+      tl_send: "Send",
       how_title: "How it works",
       film_sub: "The same five steps, two ways. Real screens from the app, with a demo restaurant",
       way_ai: "Text the AI assistant",
@@ -1502,6 +1580,27 @@
       s_r3: "עמדה אחת בכל פעם",
       s_r4: "בלי שתי משמרות ברצף",
       s_r5: "רק בעלי ההסמכה הנדרשת",
+      tl_soon: "בקרוב",
+      tl_name: "קשר עם הצוות",
+      tl_title: "הצוות ממלא לבד מתי אפשר לעבוד",
+      tl_text: "בלי לרדוף אחרי הודעות. כל אחד מסמן את השבוע שלו מהטלפון, וזה נכנס לסידור שלכם",
+      tl_1: "שולחים לכל אחד קישור פרטי",
+      tl_2: "הצוות מסמן מתי אפשר לעבוד",
+      tl_3: "אתם מאשרים, וזה נכנס לסידור",
+      tl_lock: "כל אחד רואה רק את התשובות שלו, ואתם רואים את כולן",
+      tl_av: "זמינות",
+      tl_month: "בינואר",
+      tl_mor: "בוקר",
+      tl_eve: "ערב",
+      tl_d1: "ראשון",
+      tl_d2: "שני",
+      tl_d3: "שלישי",
+      tl_d4: "רביעי",
+      tl_d5: "חמישי",
+      tl_d6: "שישי",
+      tl_can: "אפשר",
+      tl_cant: "אי אפשר",
+      tl_send: "שליחה",
       how_title: "איך זה עובד",
       film_sub: "אותם חמישה צעדים, בשתי דרכים. מסכים אמיתיים מהאפליקציה, עם מסעדה לדוגמה",
       way_ai: "כותבים לעוזר ה-AI",
@@ -2609,7 +2708,7 @@
   });
 
   /* ---------- Usage ---------- */
-  var SECTIONS = { hero: ".hero", why: "#why", ai: "#ai", privacy: "#privacy", solver: "#solver", numbers: "#numbers", film: "#film", end: ".end" };
+  var SECTIONS = { hero: ".hero", why: "#why", ai: "#ai", privacy: "#privacy", solver: "#solver", team_link: "#team-link", numbers: "#numbers", film: "#film", end: ".end" };
   var seen = {};
   var watcher = null;
   /* Seen: it stayed in the middle half of the window for a second, so scrolling past does not count */
