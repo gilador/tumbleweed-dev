@@ -338,10 +338,8 @@
   .ai .chips li { background: var(--ink); color: var(--white); }
   .note { margin-block-start: 1rem; font-size: 1rem; }
   .talk { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.25rem; align-items: center; padding-block: 2.5rem; padding-inline-end: var(--pad); }
-  .talk .phone { --bezel: 10px; grid-column: 2; grid-row: 1 / span 2; inline-size: 18.5rem; }
-  .said { justify-self: end; padding: .85rem 1.25rem; font: 600 1.2rem/1.3 var(--head); border-radius: 1.5rem; box-shadow: 0 14px 30px -10px rgb(11 16 51 / .45); }
-  .said-first { align-self: end; background: var(--indigo); color: var(--white); }
-  .said-second { align-self: start; margin-block-start: .9rem; background: var(--white); color: var(--ink); }
+  .talk .phone { --bezel: 10px; grid-column: 2; grid-row: 1; inline-size: 18.5rem; }
+  .said { justify-self: end; background: var(--indigo); color: var(--white); padding: .85rem 1.25rem; font: 600 1.2rem/1.3 var(--head); border-radius: 1.5rem; box-shadow: 0 14px 30px -10px rgb(11 16 51 / .45); }
   .caret { display: inline-block; inline-size: 3px; block-size: 1.05em; margin-inline-start: 3px; vertical-align: -.16em; background: currentColor; animation: blink 1.1s steps(2, jump-none) infinite; }
   @keyframes blink { to { opacity: 0; } }
 
@@ -603,11 +601,10 @@
     .seal.offline { inset-inline-end: 1rem; font-size: .95rem; }
     .talk { justify-content: stretch; grid-template-columns: minmax(0, 1fr); padding: 1.75rem var(--pad) var(--pad); }
     .talk .phone { --bezel: 9px; grid-column: 1; grid-row: auto; justify-self: center; inline-size: min(18rem, 100%); margin-block-start: 1.5rem; }
-    .said-first { justify-self: start; }
     .week { margin-inline: 1rem; }
     .week .app { border-radius: 10px; }
     .took { grid-template-columns: minmax(0, 1fr); margin-inline: .5rem; }
-    .said { font-size: 1.05rem; padding-inline: 1rem; }
+    .said { justify-self: start; font-size: 1.05rem; padding-inline: 1rem; }
     .rules ul { grid-template-columns: minmax(0, 1fr); }
     .figures { grid-template-columns: minmax(0, 1fr); gap: 2.75rem; }
     .way .frame { margin-inline: calc(var(--gutter) * -.5); }
@@ -970,8 +967,7 @@
           <p class="note" data-i18n="a_note">The model is downloaded once, about 1.1&nbsp;GB</p>
         </div>
         <div class="talk">
-          <p class="said said-first" lang="en" dir="ltr"><span data-i18n="a_say1">Emma can't work tomorrow</span><i class="caret"></i></p>
-          <p class="said said-second" lang="he" dir="rtl" data-i18n="a_say2">נועה לא יכולה מחר</p>
+          <p class="said"><span data-i18n="a_say">Emma can't work tomorrow</span><i class="caret"></i></p>
           <div class="phone" dir="ltr"><img src="shots/phone-assistant.png" data-file="phone-assistant.png" width="1236" height="2517" loading="lazy" data-i18n-alt="alt_assistant" alt="The assistant open in the app on a phone"></div>
         </div>
       </article>
@@ -1390,8 +1386,7 @@
       a_text: "It has one job: turning a sentence like \"Emma can't work tomorrow\" into a roster change. It was trained for rosters, in Hebrew and English. It runs inside your browser, so what you type is not sent to any server or cloud.",
       a_f1: "English + Hebrew",
       a_f2: "No cloud AI",
-      a_say1: "Emma can't work tomorrow",
-      a_say2: "נועה לא יכולה מחר",
+      a_say: "Emma can't work tomorrow",
       a_note: "The model is downloaded once, about 1.1\u00a0GB",
       s_eyebrow: "03 · Speed",
       s_title: "A schedule in seconds",
@@ -1568,8 +1563,7 @@
       a_text: "יש לו תפקיד אחד: להפוך משפט כמו ״נועה לא יכולה מחר״ לשינוי בסידור. הוא אומן במיוחד לסידורי עבודה, בעברית ובאנגלית. הוא רץ בתוך הדפדפן, ולכן מה שכתבתם לא נשלח לשום שרת או ענן.",
       a_f1: "עברית + אנגלית",
       a_f2: "בלי AI בענן",
-      a_say1: "נועה לא יכולה מחר",
-      a_say2: "Noa can't work tomorrow",
+      a_say: "נועה לא יכולה מחר",
       a_note: "המודל יורד פעם אחת, כ-1.1GB",
       s_eyebrow: "03 · מהירות",
       s_title: "מציאת סידור תוך שניות",
@@ -1689,11 +1683,6 @@
     all("[data-i18n-label]").forEach(function (el) { el.setAttribute("aria-label", copy[el.getAttribute("data-i18n-label")]); });
     all("[data-i18n-title]").forEach(function (el) { el.title = copy[el.getAttribute("data-i18n-title")]; });
     all(".chat, .deskchat").forEach(function (el) { el.dir = document.documentElement.dir; });
-    /* The assistant's two bubbles: the page's language first, the other one second */
-    all(".said").forEach(function (el, i) {
-      el.lang = (lang === "he") === (i === 0) ? "he" : "en";
-      el.dir = el.lang === "he" ? "rtl" : "ltr";
-    });
     listChats();
     drawCharts();
     all("[data-lang]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === lang)); });
